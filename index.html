@@ -87,6 +87,14 @@ pointer-events:none;white-space:nowrap;border-radius:999px;text-shadow:0 1px 4px
 #logWrap{position:absolute;left:8px;top:calc(env(safe-area-inset-top) + 224px);z-index:7;max-width:62%}
 #logToggle{font-size:10px;padding:4px 12px;opacity:.95;border-radius:999px}
 #log{font-size:10.5px;line-height:1.5;color:#fff6e6;text-shadow:0 1px 4px rgba(0,20,50,.75),0 0 8px rgba(0,20,50,.35);padding:3px 6px;pointer-events:none}
+#log.expanded{pointer-events:auto;max-height:38dvh;overflow-y:auto;width:min(78vw,340px);border-radius:16px;padding:8px 10px;
+background:linear-gradient(180deg,rgba(22,36,62,.88),rgba(14,26,48,.92));border:1px solid rgba(255,255,255,.35);
+backdrop-filter:blur(14px) saturate(180%);-webkit-backdrop-filter:blur(14px) saturate(180%)}
+#toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 196px);transform:translateX(-50%) translateY(-6px);
+z-index:9;max-width:88%;padding:9px 16px;border-radius:18px;font-size:13px;font-weight:700;line-height:1.45;text-align:center;
+color:#fff3d0;opacity:0;pointer-events:none;transition:opacity .25s ease,transform .25s ease}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.rank .detail{display:block;font-size:11px;font-weight:400;color:var(--ink-dim);margin-top:2px}
 #helpBtn{position:absolute;right:8px;top:calc(env(safe-area-inset-top) + 224px);z-index:7;width:32px;height:32px;
 border-radius:50%;padding:0;font-size:15px}
 /* 底部玻璃条：玩家信息加骰子 */
@@ -204,6 +212,7 @@ backdrop-filter:blur(16px) saturate(175%);-webkit-backdrop-filter:blur(16px) sat
   </div>
   <button id="helpBtn" title="玩法">?</button>
   <button id="bgmBtn" title="音乐与音效开关" style="position:absolute;right:46px;top:calc(env(safe-area-inset-top) + 224px);z-index:7;width:30px;height:30px;border-radius:50%;clip-path:none;padding:0;font-size:14px">♪</button>
+  <div id="toast" class="panel"></div>
   <div id="fallbackList" class="panel"></div>
   <div id="hintBar" class="panel"></div>
   <div id="sheet" class="panel"></div>
@@ -254,7 +263,7 @@ backdrop-filter:blur(16px) saturate(175%);-webkit-backdrop-filter:blur(16px) sat
         <li>保证人：免费，先拿 10,000円。每个落空计划的落空区奖金由保证人赔付。</li>
         <li>入管局审查员 2 个，各费 5,000円。第 2 次推进后停在 13 审查线的计划可被审查介入占空席位；第 3 次推进后停在 13 审查线则不许可，价值归入管局审查员平分，首席审查员决定该计划进达成区还是落空区。无审查员时 13 按达成处理。</li>
         <li>区役所只在第 3 轮可买：区役所窗口费 2,000円，移 1 个计划 1 格；区役所课长费 5,000円，移 1 个计划 2 格或 2 个各 1 格。第 3 次掷骰前生效，已达成的计划不能移，移到 13 不触发不许可。</li>
-        <li>达成计划的积分股票涨 5 分。钱不够可抵押积分股票，每张得 12,000円，还贷 15,000円；终局未还的抵押股票不计分且每张扣 15 分。</li>
+        <li>达成计划的积分股票涨 5 分。投入精力费用超过现金时会弹窗询问是否抵押积分股票，每张得 12,000円，还贷 15,000円，不同意可改选其他位置；竞拍和买股只收现金。终局未还的抵押股票不计分且每张扣 15 分，结算界面会拆开显示现金、股票与抵押扣分。</li>
         <li>任一积分股票到 30 分游戏结束。总积分 = 现金除以 1,000（1,000円 = 1 分）加积分股票分值，最高者获得日本永驻资格。</li>
         <li>BGM: "Lobby Time" Kevin MacLeod (incompetech.com)，CC BY 3.0 授权。</li>
       </ul>
@@ -325,9 +334,27 @@ const $=id=>document.getElementById(id);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const rnd=n=>Math.floor(Math.random()*n);
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]];}return a;}
+let logHistory=[],logExpanded=false;
+function renderLog(){
+ const el=$("log");if(!el)return;
+ el.classList.toggle("expanded",logExpanded);
+ const items=logExpanded?logHistory:logHistory.slice(-3);
+ el.innerHTML=items.map(m=>"<div></div>").join("");
+ [...el.children].forEach((d,i)=>d.textContent=items[i]);
+ if(logExpanded)el.scrollTop=el.scrollHeight;
+ const t=$("logToggle");if(t)t.textContent=logExpanded?"收起日志":"日志";
+}
 function log(msg){
- const el=$("log"),d=document.createElement("div");d.textContent=msg;el.appendChild(d);
- while(el.children.length>2)el.removeChild(el.firstChild);
+ logHistory.push(msg);
+ if(logHistory.length>300)logHistory=logHistory.slice(-300);
+ renderLog();
+}
+let toastTimer=null;
+function toast(msg){
+ const el=$("toast");if(!el)return;
+ el.textContent=msg;el.classList.add("show");
+ clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>el.classList.remove("show"),3600);
 }
 function layoutChrome(){const b=$("banner"),tb=$("topbar");if(!b||!tb)return;
  b.style.top=(tb.offsetTop+tb.offsetHeight+6)+"px";
@@ -417,13 +444,16 @@ function sfxFanfare(mine){if(!sfxOn)return;const ac=audioCtx();if(!ac)return;con
 function sharePrice(g){return Math.max(5,G.prices[g])*1000;}
 function unencumbered(p){return p.shares.reduce((s,c,i)=>s+c-p.encumbered[i],0);}
 function canAfford(p,amt){return p.credits+12000*unencumbered(p)>=amt;}
+function canAffordCash(p,amt){return p.credits>=amt;}
+function mortgageNeeded(p,amt){return Math.max(0,Math.ceil((amt-p.credits)/12000));}
 function ensureFunds(p,amt){
  while(p.credits<amt){
   let best=-1;
   for(let g=0;g<4;g++)if(p.shares[g]-p.encumbered[g]>0&&(best<0||G.prices[g]<G.prices[best]))best=g;
   if(best<0)break;
   p.encumbered[best]++;p.credits+=12000;
-  log(p.name+" 抵押 1 张"+GOODS[best].name+"积分股票，得 12,000円");
+  log(p.name+" 抵押 1 张"+GOODS[best].name+"积分股票，得 12,000円（未还终局扣 15 分）");
+  if(G.players[0]===p)toast("⚠ 现金不够，已抵押 1 张"+GOODS[best].name+"积分股票。未还贷的话终局扣 15 分，可在底部还贷。");
  }
 }
 function pay(p,amt){ensureFunds(p,amt);p.credits-=amt;}
@@ -1660,6 +1690,12 @@ function setHighlights(ids){
 function makePawn(playerIdx){
  const grp=new THREE.Group();
  const c=mat(PDEF[playerIdx].color,{roughness:.5});
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(0.46,0.07,8,24),
+  mat(PDEF[playerIdx].color,{roughness:.35,emissive:PDEF[playerIdx].color,emissiveIntensity:.55}));
+ ring.rotation.x=Math.PI/2;ring.position.y=0.07;grp.add(ring);
+ const nameTag=textSprite(G.players[playerIdx]?G.players[playerIdx].name:PDEF[playerIdx].name,
+  {h:0.5,fs:52,color:"#ffffff"});
+ nameTag.position.y=1.95;grp.add(nameTag);
  grp.add(cyl(0.3,0.36,0.12,14,c,0,0.06,0));
  grp.add(cyl(0.17,0.23,0.42,9,c,0,0.33,0));
  grp.add(cyl(0.21,0.25,0.48,10,c,0,0.77,0));
@@ -1691,11 +1727,11 @@ function refreshPawns(){
    if(si===nextSeat)sg.userData.seatPad=stool;
    const cost=textSprite(fmt(GOODS[ship.good].seats[si])+"円",
     {h:0.62,bg:false,fs:54,color:"#ffe9b0"});
-   cost.position.copy(pos).add(new THREE.Vector3(0,1.28,0));
+   cost.position.copy(pos).add(new THREE.Vector3(0.62,0.72,0.42));
    sg.add(cost);sg.userData.pawns.push(cost);
    if(occ!==null){const pawn=makePawn(occ);
     pawn.position.copy(pos).add(new THREE.Vector3(0,0.36,0));
-    pawn.scale.set(0.82,0.82,0.82);
+    pawn.scale.set(1.18,1.18,1.18);
     sg.add(pawn);sg.userData.pawns.push(pawn);}
   });
  });
@@ -1879,15 +1915,15 @@ async function auction(){
   G.turnPlayer=turn;renderTop();
   const p=G.players[turn];
   if(turn===0){
-   const v=await waitChoice("竞拍本回合队长。当前价 "+fmt(bid)+(leader>=0?"，领先者 "+G.players[leader].name:"，尚无人出价")+"。队长可选计划、定起点、买积分股票。",
-    [{label:"出价 "+yen(bid+1000),value:bid+1000,main:true,disabled:!canAfford(p,bid+1000)},
-     {label:"出价 "+yen(bid+5000),value:bid+5000,disabled:!canAfford(p,bid+5000)},
+   const v=await waitChoice("竞拍本回合队长（只收现金，不可抵押出价）。当前价 "+fmt(bid)+(leader>=0?"，领先者 "+G.players[leader].name:"，尚无人出价")+"。队长可选计划、定起点、买积分股票。",
+    [{label:"出价 "+yen(bid+1000),value:bid+1000,main:true,disabled:!canAffordCash(p,bid+1000)},
+     {label:"出价 "+yen(bid+5000),value:bid+5000,disabled:!canAffordCash(p,bid+5000)},
      {label:"放弃竞拍",value:-1}]);
    if(v<0){active[0]=false;log("你放弃竞拍");}
    else{bid=v;leader=0;sfxBid(true);log("你出价 "+yen(bid));}
   }else{
    await sleep(620);if(ep!==gameEpoch)return;
-   if(bid<maxBid[turn]&&canAfford(p,bid+1000)){const wasMine=leader===0;bid+=1000;leader=turn;if(wasMine)sfxOutbid();else sfxBid(false);log(p.name+" 出价 "+yen(bid));}
+   if(bid<maxBid[turn]&&canAffordCash(p,bid+1000)){const wasMine=leader===0;bid+=1000;leader=turn;if(wasMine)sfxOutbid();else sfxBid(false);log(p.name+" 出价 "+yen(bid));}
    else{active[turn]=false;log(p.name+" 放弃竞拍");}
   }
   renderTop();
@@ -1910,9 +1946,9 @@ async function harborMasterDuties(){
  const hm=G.harborMaster,p=G.players[hm];
  let loadGoods=null,starts=null;
  if(hm===0){
-  const buy=await waitChoice("你是队长。可按当前价买 1 张积分股票（最低 5,000円），或跳过。",
+  const buy=await waitChoice("你是队长。可按当前价买 1 张积分股票（最低 5,000円，只收现金，不可抵押买股），或跳过。",
    GOODS.map((g,i)=>({label:"买"+g.name+"积分股票 "+yen(sharePrice(i)),value:i,
-    disabled:G.supply[i]<=0||!canAfford(p,sharePrice(i))}))
+    disabled:G.supply[i]<=0||!canAffordCash(p,sharePrice(i))}))
     .concat([{label:"不买",value:-1,main:true}]));
   if(buy>=0){pay(p,sharePrice(buy));p.shares[buy]++;G.supply[buy]--;sfxCoins();
    log("你买入 1 张"+GOODS[buy].name+"积分股票");}
@@ -2002,15 +2038,24 @@ function humanPlace(round){
   setHighlights(opts.filter(s=>canAfford(p,s.cost)).map(s=>s.id));
   const bar=$("hintBar"),fb=$("fallbackList");
   bar.style.display="flex";
-  bar.innerHTML=`<div class="hint">轮到你投入精力：直接点地图上发光的计划、达成区、落空区、保证人、区役所或入管局。现金 ${fmt(p.credits)}。</div>`+
+  bar.innerHTML=`<div class="hint">轮到你投入精力：直接点地图上发光的计划、达成区、落空区、保证人、区役所或入管局。现金 ${fmt(p.credits)}，费用超过现金时会弹窗询问是否抵押股票（未还终局每张扣 15 分）。</div>`+
    `<button id="fbToggle">列表</button><button id="passBtn">放弃</button>`;
   fb.style.display="none";
   fb.innerHTML=`<div class="btnrow">`+
-   opts.map((s,i)=>`<button data-i="${i}" ${canAfford(p,s.cost)?"":"disabled"}>${s.type==="pirate"?`<span style="display:inline-block;width:22px;height:22px;vertical-align:-6px;margin-right:4px">${G.pirates.length===0?HUNTER_FACES.boba:HUNTER_FACES.bossk}</span>`:""}${s.label}<br><small>${s.cost?"费 "+fmt(s.cost):"免费"}</small></button>`).join("")+"</div>";
-  const done=v=>{
+   opts.map((s,i)=>`<button data-i="${i}" ${canAfford(p,s.cost)?"":"disabled"}>${s.type==="pirate"?`<span style="display:inline-block;width:22px;height:22px;vertical-align:-6px;margin-right:4px">${G.pirates.length===0?HUNTER_FACES.boba:HUNTER_FACES.bossk}</span>`:""}${s.label}<br><small>${s.cost?"费 "+fmt(s.cost)+(mortgageNeeded(p,s.cost)?" · 需抵押"+mortgageNeeded(p,s.cost)+"张股":""):"免费"}</small></button>`).join("")+"</div>";
+  const done=async v=>{
    onMarkerTap=null;setHighlights([]);
    bar.style.display="none";bar.innerHTML="";
    fb.style.display="none";fb.innerHTML="";
+   const need=v?mortgageNeeded(p,v.cost):0;
+   if(need>0){
+    const ok=await waitChoice(
+     "现金不够："+v.label+"费 "+yen(v.cost)+"，你只有 "+yen(p.credits)+"。"+
+     "需要抵押 "+need+" 张积分股票（每张得 12,000円，还贷 15,000円；未还贷终局每张扣 15 分，且抵押的股票不计分）。是否抵押？",
+     [{label:"抵押 "+need+" 张并投入",value:true,main:true},
+      {label:"不抵押，重新选",value:false}]);
+    if(!ok){res(await humanPlace(round));return;}
+   }
    res(v);};
   $("fbToggle").onclick=()=>{
    fb.style.display=fb.style.display==="block"?"none":"block";};
@@ -2234,6 +2279,12 @@ async function settleVoyage(){
   [{label:G.prices.some(p=>p>=30)?"查看终局":"下一回合",value:1,main:true}]);
 }
 function finalScore(p){return projectedPoints(p);}
+function scoreBreakdown(p){
+ const cash=p.credits/1000;
+ let shares=0;for(let g=0;g<4;g++)shares+=(p.shares[g]-p.encumbered[g])*G.prices[g];
+ const enc=p.encumbered.reduce((a,b)=>a+b,0);
+ return {cash,shares,enc,deduct:15*enc,total:cash+shares-15*enc};
+}
 function resetGameState(){
  G.prices=[0,0,0,0];G.supply=[5,5,5,5];G.voyage=0;
  G.harborMaster=-1;G.prevHarborMaster=-1;G.startPlayer=0;
@@ -2245,7 +2296,7 @@ function resetGameState(){
  if(typeof scene!=="undefined"&&scene&&typeof shipGroups!=="undefined"){
   shipGroups.forEach(sg=>{if(sg)scene.remove(sg);});shipGroups=[];}
  if(typeof pawnGroup!=="undefined"&&pawnGroup)refreshPawns();
- const logEl=$("log");if(logEl)logEl.innerHTML="";
+ logHistory=[];logExpanded=false;renderLog();
  banner("埼京線物語");
 }
 async function runGame(){
@@ -2276,8 +2327,11 @@ function showEnd(){
  const ranked=G.players.map(p=>({p,score:finalScore(p)})).sort((a,b)=>b.score-a.score);
  const wg=GOODS[G.prices.findIndex(p=>p>=30)];
  $("endSub").textContent=(wg?wg.name+"积分股票到 30 分，":"")+ranked[0].p.name+" 获得日本永驻资格";
- $("rankList").innerHTML=ranked.map((r,i)=>
-  `<div class="rank"><span>${i+1}. <b style="color:${r.p.css}">${r.p.name}</b>${i===0?" · 永驻资格":""}</span><b>${fmtPts(r.score)} 分</b></div>`).join("");
+ $("rankList").innerHTML=ranked.map((r,i)=>{
+  const b=scoreBreakdown(r.p);
+  return `<div class="rank"><span>${i+1}. <b style="color:${r.p.css}">${r.p.name}</b>${i===0?" · 永驻资格":""}`+
+   `<span class="detail">现金 ${fmtPts(b.cash)} 分 + 股票 ${fmtPts(b.shares)} 分${b.enc?" − 抵押 "+b.enc+" 张扣 "+b.deduct+" 分":""}</span></span>`+
+   `<b>${fmtPts(r.score)} 分</b></div>`;}).join("");
  sfxFanfare(ranked[0].p===G.players[0]);
  const ach=loadAch(),box=$("achieveBox");
  if(ranked[0].p===G.players[0]){
@@ -2315,9 +2369,7 @@ window.addEventListener("DOMContentLoaded",()=>{
   const b=e.target.closest?e.target.closest("button"):null;
   if(b&&!b.disabled&&b.id!=="startMuteBtn")sfxClick();},true);
  window.addEventListener("resize",layoutChrome);
- const logEl=$("log");
- $("logToggle").onclick=()=>{
-  logEl.style.display=logEl.style.display==="none"?"block":"none";};
+ $("logToggle").onclick=()=>{logExpanded=!logExpanded;renderLog();};
  if(typeof THREE==="undefined"){
   $("startSoundBtn").textContent="3D 引擎加载失败，请联网后刷新";
   $("startSoundBtn").disabled=true;$("startMuteBtn").disabled=true;
